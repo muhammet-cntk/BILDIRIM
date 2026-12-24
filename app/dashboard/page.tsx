@@ -3,6 +3,8 @@ import { redirect } from 'next/navigation';
 import { isSupabaseConfigured } from '@/lib/env';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { DashboardShell } from '@/components/dashboard/DashboardShell';
+import { INTEGRATION_STATUS_BADGES } from '@/lib/integrations/status';
+import { isAdminEmail } from '@/lib/licensing/config';
 import { Store } from '@/lib/types';
 
 export default async function DashboardOverviewPage() {
@@ -33,7 +35,7 @@ export default async function DashboardOverviewPage() {
     redirect('/login');
   }
 
-  const { data: storesData } = await supabase
+  const { data: storesData, error: storesError } = await supabase
     .from('stores')
     .select('*')
     .eq('owner_id', user.id)
@@ -65,43 +67,67 @@ export default async function DashboardOverviewPage() {
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Genel Bakış</h1>
-            <p className="text-sm text-slate-600">
+            <h1 className="text-xl font-semibold tracking-tight text-neutral-900">Genel Bakış</h1>
+            <p className="mt-0.5 text-xs text-neutral-500">
               Mağazalarınızın doğrulanmış olay ve gösterim özeti.
             </p>
           </div>
-          <Link
-            href="/dashboard/stores"
-            className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
-          >
-            Mağazaları Yönet
-          </Link>
+          <div className="flex items-center gap-2">
+            {isAdminEmail(user.email) && (
+              <Link
+                href="/dashboard/admin/licenses"
+                className="inline-flex items-center justify-center rounded-md border border-neutral-200 bg-white px-3.5 py-2 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50"
+              >
+                Yönetici: Lisanslar
+              </Link>
+            )}
+            <Link
+              href="/dashboard/stores"
+              className="inline-flex items-center justify-center rounded-md bg-teal-700 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700"
+            >
+              Mağazaları Yönet
+            </Link>
+          </div>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-3">
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Toplam Mağaza</p>
-            <p className="mt-2 text-2xl font-bold text-slate-900">{stores.length}</p>
+          <div className="rounded-lg border border-neutral-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            <p className="text-xs font-medium text-neutral-500">Toplam Mağaza</p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-neutral-900">
+              {stores.length}
+            </p>
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Kayıtlı Olay</p>
-            <p className="mt-2 text-2xl font-bold text-slate-900">{eventCount}</p>
+          <div className="rounded-lg border border-neutral-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            <p className="text-xs font-medium text-neutral-500">Kayıtlı Olay</p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-neutral-900">
+              {eventCount}
+            </p>
             {eventCount === 0 && (
-              <p className="mt-1 text-xs text-slate-500">Veri bekleniyor</p>
+              <p className="mt-1 text-xs text-neutral-500">Veri bekleniyor</p>
             )}
           </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-medium text-slate-500">Bildirim Gösterimi</p>
-            <p className="mt-2 text-2xl font-bold text-slate-900">{impressionCount}</p>
+          <div className="rounded-lg border border-neutral-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            <p className="text-xs font-medium text-neutral-500">Bildirim Gösterimi</p>
+            <p className="mt-2 text-2xl font-semibold tabular-nums tracking-tight text-neutral-900">
+              {impressionCount}
+            </p>
             {impressionCount === 0 && (
-              <p className="mt-1 text-xs text-slate-500">Veri bekleniyor</p>
+              <p className="mt-1 text-xs text-neutral-500">Veri bekleniyor</p>
             )}
           </div>
         </div>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-base font-semibold text-slate-900">Mağazalarınız</h2>
-          {stores.length === 0 ? (
+        <section className="rounded-lg border border-neutral-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+          <h2 className="text-sm font-semibold text-neutral-900">Mağazalarınız</h2>
+          {storesError ? (
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+            >
+              Mağaza verileri yüklenemedi. Veritabanı tablolarının (migration) uygulandığından
+              emin olun.
+            </div>
+          ) : stores.length === 0 ? (
             <div className="mt-4 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">
               Henüz mağaza eklemediniz.{' '}
               <Link href="/dashboard/stores" className="font-semibold text-teal-700 underline">
@@ -111,29 +137,32 @@ export default async function DashboardOverviewPage() {
             </div>
           ) : (
             <ul className="mt-4 divide-y divide-slate-100">
-              {stores.map((store) => (
-                <li key={store.id} className="flex items-center justify-between py-3">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-900">{store.name}</p>
-                    <p className="text-xs text-slate-500">{store.domain}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                      {store.integration_status === 'demo'
-                        ? 'Demo Modu'
-                        : store.integration_status === 'connected'
-                          ? 'Bağlı'
-                          : 'Bağlı Değil'}
-                    </span>
-                    <Link
-                      href={`/dashboard/stores/${store.id}`}
-                      className="text-xs font-semibold text-teal-700 hover:underline"
-                    >
-                      Yönet →
-                    </Link>
-                  </div>
-                </li>
-              ))}
+              {stores.map((store) => {
+                const badge =
+                  INTEGRATION_STATUS_BADGES[store.integration_status] ??
+                  INTEGRATION_STATUS_BADGES.not_connected;
+                return (
+                  <li key={store.id} className="flex items-center justify-between py-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">{store.name}</p>
+                      <p className="text-xs text-slate-500">{store.domain}</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.className}`}
+                      >
+                        {badge.label}
+                      </span>
+                      <Link
+                        href={`/dashboard/stores/${store.id}`}
+                        className="text-xs font-semibold text-teal-700 hover:underline"
+                      >
+                        Yönet →
+                      </Link>
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>

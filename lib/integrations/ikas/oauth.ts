@@ -95,7 +95,7 @@ export function buildIkasAuthorizeUrl(params: {
   const url = new URL(`${baseOAuthUrl}/authorize`);
   url.searchParams.set('client_id', params.clientId);
   url.searchParams.set('redirect_uri', params.redirectUri);
-  url.searchParams.set('scope', APP_SCOPES.READ_ORDERS);
+  url.searchParams.set('scope', `${APP_SCOPES.READ_ORDERS} ${APP_SCOPES.READ_PRODUCTS}`);
   url.searchParams.set('state', params.state);
   url.searchParams.set('response_type', 'code');
   return url.toString();

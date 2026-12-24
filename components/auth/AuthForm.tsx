@@ -63,7 +63,14 @@ export function AuthForm({ mode, supabaseConfigured }: AuthFormProps) {
           password,
         });
         if (error) {
-          setErrorMessage('E-posta veya şifre hatalı.');
+          const msg = error.message.toLowerCase();
+          if (msg.includes('email not confirmed')) {
+            setErrorMessage(
+              'E-posta adresiniz henüz doğrulanmamış. Gelen kutunuzdaki onay bağlantısına tıklayın veya Supabase Dashboard → Authentication → Users üzerinden onaylayın.',
+            );
+          } else {
+            setErrorMessage('E-posta veya şifre hatalı.');
+          }
           return;
         }
         router.push('/dashboard');

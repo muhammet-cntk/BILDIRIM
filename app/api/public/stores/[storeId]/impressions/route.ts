@@ -89,28 +89,70 @@ export async function POST(request: Request, context: RouteContext) {
     );
   }
 
-  const { data: event } = await admin
-    .from('store_events')
-    .select('id')
-    .eq('id', parsed.data.eventId)
-    .eq('store_id', storeId)
-    .eq('verified', true)
-    .maybeSingle();
+  const sessionHash = hashSessionId(parsed.data.sessionId, storeId);
 
-  if (!event) {
+  if (parsed.data.eventId) {
+    const { data: event } = await admin
+      .from('store_events')
+      .select('id')
+      .eq('id', parsed.data.eventId)
+      .eq('store_id', storeId)
+      .eq('verified', true)
+      .maybeSingle();
+
+    if (!event) {
+      return NextResponse.json(
+        { error: 'Olay bulunamadı.' },
+        { status: 404, headers: corsHeaders },
+      );
+    }
+
+    const { error: insertError } = await admin
+      .from('notification_impressions')
+      .insert({
+        store_id: storeId,
+        event_id: parsed.data.eventId,
+        session_id_hash: sessionHash,
+      });
+
+    if (insertError) {
+      return NextResponse.json(
+        { error: 'Gösterim kaydedilemedi.' },
+        { status: 500, headers: corsHeaders },
+      );
+    }
+
+    return NextResponse.json({ recorded: true }, { status: 201, headers: corsHeaders });
+  }
+
+  const productId = parsed.data.productId;
+  if (!productId) {
     return NextResponse.json(
-      { error: 'Olay bulunamadı.' },
-      { status: 404, headers: corsHeaders },
+      { error: 'Olay veya ürün kimliği zorunludur.' },
+      { status: 400, headers: corsHeaders },
     );
   }
 
-  const sessionHash = hashSessionId(parsed.data.sessionId, storeId);
+  const { data: product } = await admin
+    .from('store_products')
+    .select('id')
+    .eq('id', productId)
+    .eq('store_id', storeId)
+    .eq('is_promoted', true)
+    .maybeSingle();
+
+  if (!product) {
+    return NextResponse.json(
+      { error: 'Ürün bulunamadı.' },
+      { status: 404, headers: corsHeaders },
+    );
+  }
 
   const { error: insertError } = await admin
     .from('notification_impressions')
     .insert({
       store_id: storeId,
-      event_id: parsed.data.eventId,
+      product_id: productId,
       session_id_hash: sessionHash,
     });
 

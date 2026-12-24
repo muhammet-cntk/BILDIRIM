@@ -100,7 +100,7 @@ describe('ikas OAuth authorize & callback routes', () => {
     expect(redirectUrl.searchParams.get('redirect_uri')).toBe(
       'https://app.example.com/api/integrations/ikas/callback',
     );
-    expect(redirectUrl.searchParams.get('scope')).toBe('read_orders');
+    expect(redirectUrl.searchParams.get('scope')).toBe('read_orders read_products');
     expect(mockAdminInsert).toHaveBeenCalledTimes(1);
   });
 

@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { extractApiErrorMessage } from '@/lib/http';
 import { EventType, StoreEvent } from '@/lib/types';
 
 interface EventsTableProps {
@@ -45,7 +46,7 @@ export function EventsTable({ storeId, events, isDemoMode }: EventsTableProps) {
       });
       const data = await response.json();
       if (!response.ok) {
-        setError(data.error || 'Duyuru eklenemedi.');
+        setError(extractApiErrorMessage(data, 'Duyuru eklenemedi.'));
         return;
       }
       setTitle('');
@@ -59,12 +60,23 @@ export function EventsTable({ storeId, events, isDemoMode }: EventsTableProps) {
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="rounded-lg border border-neutral-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 pb-4">
         <div>
-          <h2 className="text-base font-semibold text-slate-900">Son Olaylar</h2>
-          <p className="text-xs text-slate-600">
-            Her olayın kaynağı ve doğrulama durumu ayrı gösterilir.
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-neutral-900">Son Olaylar</h2>
+            <span
+              className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                isDemoMode
+                  ? 'bg-amber-50 text-amber-800'
+                  : 'bg-neutral-100 text-neutral-700'
+              }`}
+            >
+              {isDemoMode ? 'Demo Verisi' : 'Doğrulanmış Veri'}
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-neutral-500">
+            Her olayın kaynağı (Sağlayıcı, Demo, Manuel) ve doğrulama durumu ayrı gösterilir.
           </p>
         </div>
       </div>
@@ -118,7 +130,12 @@ export function EventsTable({ storeId, events, isDemoMode }: EventsTableProps) {
 
       {events.length === 0 ? (
         <div className="mt-4 rounded-lg border border-dashed border-slate-300 p-6 text-center text-sm text-slate-600">
-          Henüz olay kaydı yok. Veri bekleniyor.
+          <p className="font-medium text-slate-800">Henüz olay kaydı yok.</p>
+          <p className="mt-1 text-xs text-slate-500">
+            {isDemoMode
+              ? 'Demo Modunu yeniden etkinleştirerek örnek olayları oluşturabilir veya yukarıdan kampanya duyurusu ekleyebilirsiniz.'
+              : 'Mağazanızdan doğrulanmış sipariş/aktivite webhooku geldiğinde burada listelenecektir. Test etmek için Entegrasyon bölümünden Demo Modunu açabilirsiniz.'}
+          </p>
         </div>
       ) : (
         <div className="mt-4 overflow-x-auto">

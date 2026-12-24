@@ -2,14 +2,21 @@
 
 import { FormEvent, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { extractApiErrorMessage } from '@/lib/http';
 
-export function CreateStoreForm() {
+interface CreateStoreFormProps {
+  ikasOAuthReady?: boolean;
+}
+
+type InitialPlatformChoice = 'demo' | 'ikas';
+
+export function CreateStoreForm({ ikasOAuthReady = false }: CreateStoreFormProps) {
   const router = useRouter();
   const [name, setName] = useState('');
   const [domain, setDomain] = useState('');
   const [timezone, setTimezone] = useState('Europe/Istanbul');
   const [currency, setCurrency] = useState('TRY');
-  const [enableDemo, setEnableDemo] = useState(true);
+  const [platformChoice, setPlatformChoice] = useState<InitialPlatformChoice>('demo');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -17,6 +24,8 @@ export function CreateStoreForm() {
     e.preventDefault();
     setErrorMessage(null);
     setLoading(true);
+
+    const isDemo = platformChoice === 'demo';
 
     try {
       const response = await fetch('/api/stores', {
@@ -27,20 +36,20 @@ export function CreateStoreForm() {
           domain,
           timezone,
           currency,
-          integration_provider: enableDemo ? 'demo' : 'none',
-          integration_status: enableDemo ? 'demo' : 'not_connected',
+          integration_provider: isDemo ? 'demo' : 'ikas',
+          integration_status: isDemo ? 'demo' : 'not_connected',
         }),
       });
 
       const data = await response.json();
       if (!response.ok) {
-        setErrorMessage(data.error || 'Mağaza oluşturulamadı.');
+        setErrorMessage(extractApiErrorMessage(data, 'Mağaza oluşturulamadı.'));
         return;
       }
 
       setName('');
       setDomain('');
-      router.push(`/dashboard/stores/${data.store.id}`);
+      router.push(`/dashboard/stores/${data.store.id}?setup=1`);
       router.refresh();
     } catch {
       setErrorMessage('Sunucu ile bağlantı kurulurken hata oluştu.');
@@ -54,10 +63,20 @@ export function CreateStoreForm() {
       onSubmit={handleSubmit}
       className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm"
     >
-      <h2 className="text-base font-semibold text-slate-900">Yeni Mağaza Oluştur</h2>
-      <p className="mt-1 text-xs text-slate-600">
-        Mağazanızı ekleyin; gerçek entegrasyon hazır değilse Demo Modu ile önizleyebilirsiniz.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-base font-semibold text-slate-900">
+            Yeni Mağaza Kurulumu
+          </h2>
+          <p className="mt-1 text-xs text-slate-600">
+            Adım 1/4: Mağaza bilgilerini ve başlangıç platformunu seçin; ardından widget kurulumu ve
+            canlı önizleme adımına yönlendirileceksiniz.
+          </p>
+        </div>
+        <span className="rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800">
+          Kurulum Sihirbazı
+        </span>
+      </div>
 
       {errorMessage && (
         <div
@@ -134,18 +153,87 @@ export function CreateStoreForm() {
         </div>
       </div>
 
-      <label className="mt-4 flex items-start gap-2.5 text-xs text-slate-700">
-        <input
-          type="checkbox"
-          checked={enableDemo}
-          onChange={(e) => setEnableDemo(e.target.checked)}
-          className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-        />
-        <span>
-          <strong>Demo Modunu etkinleştir</strong> (Gerçek mağaza entegrasyonu bağlanana kadar
-          açıkça etiketlenmiş örnek olaylarla önizleme yapın).
-        </span>
-      </label>
+      <fieldset className="mt-4">
+        <legend className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+          Platform / Başlangıç Modu Seçimi
+        </legend>
+        <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
+          <label
+            className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-xs ${
+              platformChoice === 'demo'
+                ? 'border-teal-700 bg-teal-50/60 ring-1 ring-teal-700'
+                : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <input
+              type="radio"
+              name="platformChoice"
+              value="demo"
+              checked={platformChoice === 'demo'}
+              onChange={() => setPlatformChoice('demo')}
+              className="mt-0.5 h-4 w-4 text-teal-700"
+            />
+            <span>
+              <span className="block font-semibold text-slate-900">
+                Demo Modu ile Başla (Önerilen)
+              </span>
+              <span className="mt-0.5 block text-slate-600">
+                Açıkça etiketlenmiş örnek sipariş ve sepet olaylarıyla widget&apos;ı hemen
+                önizleyin.
+              </span>
+            </span>
+          </label>
+
+          <label
+            className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-xs ${
+              platformChoice === 'ikas'
+                ? 'border-teal-700 bg-teal-50/60 ring-1 ring-teal-700'
+                : 'border-slate-200 hover:border-slate-300'
+            }`}
+          >
+            <input
+              type="radio"
+              name="platformChoice"
+              value="ikas"
+              checked={platformChoice === 'ikas'}
+              onChange={() => setPlatformChoice('ikas')}
+              className="mt-0.5 h-4 w-4 text-teal-700"
+            />
+            <span>
+              <span className="flex items-center gap-1.5 font-semibold text-slate-900">
+                <span>ikas Entegrasyonu</span>
+                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                  {ikasOAuthReady ? 'OAuth Hazır' : 'Dış Anahtar Bekliyor'}
+                </span>
+              </span>
+              <span className="mt-0.5 block text-slate-600">
+                {ikasOAuthReady
+                  ? 'Sonraki adımda ikas mağaza hesabınızı OAuth ile bağlayın.'
+                  : 'ikas OAuth anahtarları henüz tanımlı değil; mağaza bağlantı bekleyen durumda açılır.'}
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          <div className="flex items-center justify-between rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+            <span>
+              <strong className="text-slate-700">Shopify</strong> — OAuth &amp; Webhook
+            </span>
+            <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+              Yakında
+            </span>
+          </div>
+          <div className="flex items-center justify-between rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+            <span>
+              <strong className="text-slate-700">WooCommerce</strong> — REST API &amp; Webhook
+            </span>
+            <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+              Yakında
+            </span>
+          </div>
+        </div>
+      </fieldset>
 
       <div className="mt-4 flex justify-end">
         <button
@@ -153,7 +241,7 @@ export function CreateStoreForm() {
           disabled={loading}
           className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
         >
-          {loading ? 'Oluşturuluyor...' : 'Mağaza Oluştur'}
+          {loading ? 'Oluşturuluyor...' : 'Mağaza Oluştur ve Kuruluma Geç →'}
         </button>
       </div>
     </form>

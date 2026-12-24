@@ -112,3 +112,28 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   return NextResponse.json({ store: updatedStore });
 }
+
+export async function DELETE(_request: Request, context: RouteContext) {
+  const { storeId } = await context.params;
+  if (!uuidSchema.safeParse(storeId).success) {
+    return NextResponse.json({ error: 'Geçersiz mağaza kimliği.' }, { status: 400 });
+  }
+
+  const ownership = await requireStoreOwnership(storeId);
+  if (!ownership.ok) return ownership.response;
+
+  const { error } = await ownership.context.supabase
+    .from('stores')
+    .delete()
+    .eq('id', storeId)
+    .eq('owner_id', ownership.context.userId);
+
+  if (error) {
+    return NextResponse.json(
+      { error: 'Mağaza silinemedi.' },
+      { status: 500 },
+    );
+  }
+
+  return NextResponse.json({ deleted: true });
+}

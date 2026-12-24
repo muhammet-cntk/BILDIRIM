@@ -39,3 +39,14 @@ export async function parseJsonBody<T = unknown>(
     };
   }
 }
+
+export function extractApiErrorMessage(
+  data: { error?: string; issues?: Record<string, string[] | undefined> } | null | undefined,
+  fallback: string,
+): string {
+  if (!data) return fallback;
+  const firstIssue = data.issues
+    ? Object.values(data.issues).flat().find((msg): msg is string => Boolean(msg))
+    : undefined;
+  return firstIssue || data.error || fallback;
+}

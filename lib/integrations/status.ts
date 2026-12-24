@@ -1,6 +1,17 @@
 import { IntegrationProvider, IntegrationStatus } from '@/lib/types';
 import { getIntegrationMetadata } from '@/lib/integrations/registry';
 
+export const INTEGRATION_STATUS_BADGES: Record<
+  IntegrationStatus,
+  { label: string; className: string }
+> = {
+  connected: { label: 'Bağlı', className: 'bg-emerald-100 text-emerald-900' },
+  pending: { label: 'Bağlantı Bekliyor', className: 'bg-blue-100 text-blue-900' },
+  error: { label: 'Hata', className: 'bg-red-100 text-red-900' },
+  demo: { label: 'Demo Modu', className: 'bg-amber-100 text-amber-900' },
+  not_connected: { label: 'Bağlı Değil', className: 'bg-slate-200 text-slate-800' },
+};
+
 export interface ResolveIntegrationStateInput {
   currentProvider: IntegrationProvider;
   currentStatus: IntegrationStatus;

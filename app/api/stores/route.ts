@@ -4,7 +4,6 @@ import { parseJsonBody } from '@/lib/http';
 import { createStoreSchema } from '@/lib/validation/store';
 import { DEFAULT_NOTIFICATION_SETTINGS } from '@/lib/validation/settings';
 import { createDemoEventsForStore } from '@/lib/integrations/demo-adapter';
-import { getIntegrationMetadata } from '@/lib/integrations/registry';
 
 export async function GET() {
   const auth = await getAuthenticatedContext();
@@ -45,15 +44,11 @@ export async function POST(request: Request) {
   }
 
   const input = parsed.data;
-  const providerMeta = getIntegrationMetadata(input.integration_provider);
 
-  // Never mark an unconfigured external provider as connected.
+  // Newly created stores can only start in demo or not_connected;
+  // live connected status is only granted after server-verified OAuth callback.
   const safeStatus =
-    input.integration_provider === 'demo'
-      ? 'demo'
-      : providerMeta.configured
-        ? input.integration_status
-        : 'not_connected';
+    input.integration_provider === 'demo' ? 'demo' : 'not_connected';
 
   const { data: store, error: insertError } = await auth.context.supabase
     .from('stores')
@@ -76,17 +71,53 @@ export async function POST(request: Request) {
     );
   }
 
-  await auth.context.supabase.from('notification_settings').insert({
-    store_id: store.id,
-    ...DEFAULT_NOTIFICATION_SETTINGS,
-  });
+  const cleanupCreatedStore = async () => {
+    const { error: cleanupError } = await auth.context.supabase
+      .from('stores')
+      .delete()
+      .eq('id', store.id)
+      .eq('owner_id', auth.context.userId);
+    return cleanupError;
+  };
+
+  const { error: settingsError } = await auth.context.supabase
+    .from('notification_settings')
+    .insert({
+      store_id: store.id,
+      ...DEFAULT_NOTIFICATION_SETTINGS,
+    });
+
+  if (settingsError) {
+    const cleanupError = await cleanupCreatedStore();
+    return NextResponse.json(
+      {
+        error: cleanupError
+          ? 'Varsayılan bildirim ayarları oluşturulamadı ve geçici mağaza kaydı temizlenemedi.'
+          : 'Varsayılan bildirim ayarları oluşturulamadı.',
+      },
+      { status: 500 },
+    );
+  }
 
   if (safeStatus === 'demo') {
     const demoEvents = createDemoEventsForStore().map((event) => ({
       store_id: store.id,
       ...event,
     }));
-    await auth.context.supabase.from('store_events').insert(demoEvents);
+    const { error: eventsError } = await auth.context.supabase
+      .from('store_events')
+      .insert(demoEvents);
+    if (eventsError) {
+      const cleanupError = await cleanupCreatedStore();
+      return NextResponse.json(
+        {
+          error: cleanupError
+            ? 'Demo olayları oluşturulamadı ve geçici mağaza kaydı temizlenemedi.'
+            : 'Demo olayları oluşturulamadı.',
+        },
+        { status: 500 },
+      );
+    }
   }
 
   return NextResponse.json({ store }, { status: 201 });

@@ -175,4 +175,42 @@ describe('store integration status recalculation & PATCH regression', () => {
     });
     expect(mockUserUpdate).not.toHaveBeenCalled();
   });
+
+  it('DELETE /api/stores/[storeId] deletes owned store and rejects invalid storeId', async () => {
+    const storeId = '550e8400-e29b-41d4-a716-446655440000';
+    const mockDeleteEq2 = vi.fn().mockResolvedValue({ error: null });
+    const mockDeleteEq1 = vi.fn().mockReturnValue({ eq: mockDeleteEq2 });
+    const mockDelete = vi.fn().mockReturnValue({ eq: mockDeleteEq1 });
+
+    mockRequireStoreOwnership.mockResolvedValue({
+      ok: true,
+      context: {
+        userId: 'user-1',
+        email: 'owner@example.com',
+        supabase: {
+          from: () => ({
+            delete: mockDelete,
+          }),
+        },
+      },
+      store: { id: storeId },
+    });
+
+    const { DELETE } = await import('@/app/api/stores/[storeId]/route');
+
+    const badRes = await DELETE(
+      new Request('http://localhost:3000/api/stores/not-a-uuid', { method: 'DELETE' }),
+      { params: Promise.resolve({ storeId: 'not-a-uuid' }) },
+    );
+    expect(badRes.status).toBe(400);
+
+    const okRes = await DELETE(
+      new Request(`http://localhost:3000/api/stores/${storeId}`, { method: 'DELETE' }),
+      { params: Promise.resolve({ storeId }) },
+    );
+    expect(okRes.status).toBe(200);
+    expect(mockDelete).toHaveBeenCalledTimes(1);
+    expect(mockDeleteEq1).toHaveBeenCalledWith('id', storeId);
+    expect(mockDeleteEq2).toHaveBeenCalledWith('owner_id', 'user-1');
+  });
 });

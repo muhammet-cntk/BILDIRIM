@@ -1,6 +1,7 @@
 import { IntegrationProvider } from '@/lib/types';
 import { IntegrationMetadata } from '@/lib/integrations/types';
 import { demoIntegrationAdapter } from '@/lib/integrations/demo-adapter';
+import { getIkasOAuthConfig } from '@/lib/integrations/ikas/oauth';
 
 const EXTERNAL_PROVIDER_CATALOG: Record<
   Exclude<IntegrationProvider, 'none' | 'demo'>,
@@ -41,11 +42,11 @@ const EXTERNAL_PROVIDER_CATALOG: Record<
     displayName: 'ikas',
     configured: false,
     summaryTr:
-      'Resmi ikas API dokümantasyonu ve doğrulanmış webhook imza yöntemi gerektirir. Henüz aktif değil.',
-    requiredCredentials: ['IKAS_CLIENT_ID', 'IKAS_CLIENT_SECRET', 'IKAS_WEBHOOK_SECRET'],
+      'OAuth 2.0 ve HMAC-SHA256 imzalı webhook akışı sunucu tarafında yapılandırılır.',
+    requiredCredentials: ['IKAS_CLIENT_ID', 'IKAS_CLIENT_SECRET', 'IKAS_REDIRECT_URI'],
     webhookSignatureHeader: null,
     documentationNoteTr:
-      'Resmi ikas geliştirici belgeleri ve imzalı webhook doğrulaması sağlandığında adaptör etkinleştirilir.',
+      'Webhook imzası, ikas zarfındaki signature alanında IKAS_CLIENT_SECRET ile doğrulanır.',
   },
   custom: {
     provider: 'custom',
@@ -63,7 +64,11 @@ const EXTERNAL_PROVIDER_CATALOG: Record<
 export function listIntegrationMetadata(): IntegrationMetadata[] {
   return [
     demoIntegrationAdapter.metadata,
-    ...Object.values(EXTERNAL_PROVIDER_CATALOG),
+    ...Object.values(EXTERNAL_PROVIDER_CATALOG).map((item) =>
+      item.provider === 'ikas'
+        ? { ...item, configured: getIkasOAuthConfig() !== null }
+        : item,
+    ),
   ];
 }
 
@@ -83,5 +88,8 @@ export function getIntegrationMetadata(provider: IntegrationProvider): Integrati
         'Test etmek için Demo Modunu etkinleştirebilir veya desteklenen platform gereksinimlerini inceleyebilirsiniz.',
     };
   }
-  return EXTERNAL_PROVIDER_CATALOG[provider];
+  const meta = EXTERNAL_PROVIDER_CATALOG[provider];
+  return provider === 'ikas'
+    ? { ...meta, configured: getIkasOAuthConfig() !== null }
+    : meta;
 }

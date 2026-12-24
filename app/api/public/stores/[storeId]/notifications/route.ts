@@ -9,11 +9,14 @@ import {
 import { uuidSchema } from '@/lib/validation/public';
 import { DEFAULT_NOTIFICATION_SETTINGS } from '@/lib/validation/settings';
 import { selectPublicNotifications } from '@/lib/notifications/selector';
+import { isStoreLicenseAllowsNotifications } from '@/lib/licensing/config';
 import {
   NotificationSettings,
   PublicNotificationsResponse,
   Store,
   StoreEvent,
+  StoreLicense,
+  StoreProduct,
 } from '@/lib/types';
 
 interface RouteContext {
@@ -64,7 +67,7 @@ export async function GET(request: Request, context: RouteContext) {
   const admin = createSupabaseAdminClient();
   const { data: store, error: storeError } = await admin
     .from('stores')
-    .select('id, name, domain, integration_status')
+    .select('id, name, domain, timezone, integration_status')
     .eq('id', storeId)
     .maybeSingle();
 
@@ -82,11 +85,15 @@ export async function GET(request: Request, context: RouteContext) {
     );
   }
 
-  const { data: settingsRow } = await admin
-    .from('notification_settings')
-    .select('*')
-    .eq('store_id', storeId)
-    .maybeSingle();
+  const [{ data: settingsRow }, licenseResult] = await Promise.all([
+    admin.from('notification_settings').select('*').eq('store_id', storeId).maybeSingle(),
+    admin.from('store_licenses').select('status, ends_at').eq('store_id', storeId).maybeSingle(),
+  ]);
+
+  const license =
+    licenseResult && !licenseResult.error
+      ? ((licenseResult.data as Pick<StoreLicense, 'status' | 'ends_at'> | null) ?? null)
+      : null;
 
   const settings: NotificationSettings = (settingsRow as NotificationSettings | null) ?? {
     store_id: storeId,
@@ -94,7 +101,12 @@ export async function GET(request: Request, context: RouteContext) {
     updated_at: new Date().toISOString(),
   };
 
-  if (!settings.enabled) {
+  const licenseAllows = isStoreLicenseAllowsNotifications({
+    license,
+    integrationStatus: store.integration_status as Store['integration_status'],
+  });
+
+  if (!settings.enabled || !licenseAllows) {
     const emptyPayload: PublicNotificationsResponse = {
       storeId: store.id,
       storeName: store.name,
@@ -116,18 +128,42 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json(emptyPayload, { headers: corsHeaders });
   }
 
-  const { data: events } = await admin
-    .from('store_events')
-    .select('id, store_id, provider_event_id, event_type, source, verified, occurred_at, payload, created_at')
-    .eq('store_id', storeId)
-    .eq('verified', true)
-    .order('occurred_at', { ascending: false })
-    .limit(30);
+  const mode = settings.notification_mode ?? 'orders_only';
+  const needsEvents = mode === 'orders_only' || mode === 'hybrid';
+  const needsProducts = mode === 'smart_promotions' || mode === 'hybrid';
+
+  const [{ data: events }, productsResult] = await Promise.all([
+    needsEvents
+      ? admin
+          .from('store_events')
+          .select('id, store_id, provider_event_id, event_type, source, verified, occurred_at, payload, created_at')
+          .eq('store_id', storeId)
+          .eq('verified', true)
+          .order('occurred_at', { ascending: false })
+          .limit(30)
+      : Promise.resolve({ data: [] }),
+    needsProducts
+      ? admin
+          .from('store_products')
+          .select('*')
+          .eq('store_id', storeId)
+          .eq('is_promoted', true)
+          .order('synced_at', { ascending: false })
+          .limit(30)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+
+  const products =
+    productsResult && !('error' in productsResult && productsResult.error)
+      ? ((productsResult.data as StoreProduct[] | null) ?? [])
+      : [];
 
   const notifications = selectPublicNotifications({
     events: (events as StoreEvent[] | null) ?? [],
+    products,
     settings,
     integrationStatus: store.integration_status as Store['integration_status'],
+    storeTimezone: store.timezone,
     limit: 20,
   });
 
@@ -145,6 +181,7 @@ export async function GET(request: Request, context: RouteContext) {
       displayDurationSeconds: settings.display_duration_seconds,
       showProductImage: settings.show_product_image,
       showOnMobile: settings.show_on_mobile,
+      loopNotifications: settings.loop_notifications ?? false,
       theme: settings.theme,
     },
     notifications,
@@ -153,7 +190,7 @@ export async function GET(request: Request, context: RouteContext) {
   return NextResponse.json(responsePayload, {
     headers: {
       ...corsHeaders,
-      'Cache-Control': 'public, max-age=15, stale-while-revalidate=30',
+      'Cache-Control': 'no-store',
     },
   });
 }
