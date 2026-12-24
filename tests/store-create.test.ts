@@ -1,7 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const ORIGINAL_ENV = { ...process.env };
 
 const mockGetAuthenticatedContext = vi.fn();
-const mockStoreInsert = vi.fn();
+const mockUserStoreInsert = vi.fn();
+const mockAdminStoreInsert = vi.fn();
 const mockStoreDelete = vi.fn();
 const mockSettingsInsert = vi.fn();
 const mockEventsInsert = vi.fn();
@@ -10,17 +13,27 @@ vi.mock('@/lib/auth', () => ({
   getAuthenticatedContext: () => mockGetAuthenticatedContext(),
 }));
 
+vi.mock('@/lib/supabase/admin', () => ({
+  createSupabaseAdminClient: () => ({
+    from: (table: string) => {
+      if (table === 'stores') {
+        return {
+          insert: mockAdminStoreInsert,
+        };
+      }
+      return {};
+    },
+  }),
+}));
+
 describe('POST /api/stores regression tests', () => {
   const userId = 'user-owner-1';
   const storeId = '550e8400-e29b-41d4-a716-446655440000';
 
   let storeDeleteError: { message: string } | null = null;
 
-  beforeEach(() => {
-    vi.clearAllMocks();
-    storeDeleteError = null;
-
-    mockStoreInsert.mockImplementation((payload: Record<string, unknown>) => ({
+  function makeInsertMock() {
+    return (payload: Record<string, unknown>) => ({
       select: () => ({
         single: vi.fn().mockResolvedValue({
           data: {
@@ -32,7 +45,36 @@ describe('POST /api/stores regression tests', () => {
           error: null,
         }),
       }),
-    }));
+    });
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env = { ...ORIGINAL_ENV, SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key' };
+    storeDeleteError = null;
+
+    // Simulate protect_stores_integration_columns() SQL trigger on user JWT client:
+    // client roles ('authenticated') can only insert 'none' or 'demo' providers.
+    mockUserStoreInsert.mockImplementation((payload: Record<string, unknown>) => {
+      const provider = payload.integration_provider;
+      if (provider !== 'none' && provider !== 'demo') {
+        return {
+          select: () => ({
+            single: vi.fn().mockResolvedValue({
+              data: null,
+              error: {
+                code: 'P0001',
+                message:
+                  'client roles can only insert stores with none/not_connected or demo integration state',
+              },
+            }),
+          }),
+        };
+      }
+      return makeInsertMock()(payload);
+    });
+
+    mockAdminStoreInsert.mockImplementation(makeInsertMock());
 
     mockStoreDelete.mockImplementation(() => ({
       eq: () => ({
@@ -52,7 +94,7 @@ describe('POST /api/stores regression tests', () => {
           from: (table: string) => {
             if (table === 'stores') {
               return {
-                insert: mockStoreInsert,
+                insert: mockUserStoreInsert,
                 delete: mockStoreDelete,
               };
             }
@@ -69,15 +111,19 @@ describe('POST /api/stores regression tests', () => {
     });
   });
 
-  it('forces integration_status=not_connected even when client sends connected for ikas', async () => {
+  afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+  });
+
+  it('uses service_role client for ikas store creation (avoiding P0001 trigger) and forces integration_status=not_connected', async () => {
     const { POST } = await import('@/app/api/stores/route');
     const res = await POST(
       new Request('http://localhost:3000/api/stores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: 'Anadolu Butik',
-          domain: 'anadolubutik.com',
+          name: 'dev-muhammedyusuf',
+          domain: 'dev-muhammedyusuf.myikas.com',
           integration_provider: 'ikas',
           integration_status: 'connected',
         }),
@@ -85,13 +131,53 @@ describe('POST /api/stores regression tests', () => {
     );
 
     expect(res.status).toBe(201);
-    expect(mockStoreInsert).toHaveBeenCalledWith(
+    expect(mockAdminStoreInsert).toHaveBeenCalledWith(
       expect.objectContaining({
+        owner_id: userId,
+        name: 'dev-muhammedyusuf',
+        domain: 'dev-muhammedyusuf.myikas.com',
         integration_provider: 'ikas',
         integration_status: 'not_connected',
       }),
     );
+    expect(mockUserStoreInsert).not.toHaveBeenCalled();
     expect(mockStoreDelete).not.toHaveBeenCalled();
+  });
+
+  it('fails closed with 503 when creating an ikas store without SUPABASE_SERVICE_ROLE_KEY, while still allowing demo/none stores', async () => {
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+    const { POST } = await import('@/app/api/stores/route');
+    const blockedRes = await POST(
+      new Request('http://localhost:3000/api/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'dev-muhammedyusuf',
+          domain: 'dev-muhammedyusuf.myikas.com',
+          integration_provider: 'ikas',
+          integration_status: 'not_connected',
+        }),
+      }),
+    );
+    expect(blockedRes.status).toBe(503);
+    expect(mockAdminStoreInsert).not.toHaveBeenCalled();
+    expect(mockUserStoreInsert).not.toHaveBeenCalled();
+
+    const demoRes = await POST(
+      new Request('http://localhost:3000/api/stores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Demo Mağaza',
+          domain: 'demomagaza.com',
+          integration_provider: 'demo',
+          integration_status: 'demo',
+        }),
+      }),
+    );
+    expect(demoRes.status).toBe(201);
+    expect(mockUserStoreInsert).toHaveBeenCalledTimes(1);
   });
 
   it('cleans up created store when notification_settings insert fails', async () => {

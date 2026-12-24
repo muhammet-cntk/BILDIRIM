@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedContext } from '@/lib/auth';
+import { getServiceRoleKey } from '@/lib/env';
 import { parseJsonBody } from '@/lib/http';
+import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { createStoreSchema } from '@/lib/validation/store';
 import { DEFAULT_NOTIFICATION_SETTINGS } from '@/lib/validation/settings';
 import { createDemoEventsForStore } from '@/lib/integrations/demo-adapter';
@@ -50,7 +52,27 @@ export async function POST(request: Request) {
   const safeStatus =
     input.integration_provider === 'demo' ? 'demo' : 'not_connected';
 
-  const { data: store, error: insertError } = await auth.context.supabase
+  // External providers (e.g. 'ikas') are blocked for direct 'authenticated' JWT inserts
+  // by protect_stores_integration_columns() trigger (SQLSTATE P0001).
+  // Use service_role client on the server after verifying authenticated userId and safeStatus.
+  const requiresAdminInsert =
+    input.integration_provider !== 'none' && input.integration_provider !== 'demo';
+
+  if (requiresAdminInsert && !getServiceRoleKey()) {
+    return NextResponse.json(
+      {
+        error:
+          'Harici entegrasyon sağlayıcısı ile mağaza oluşturmak için sunucu yapılandırması (SUPABASE_SERVICE_ROLE_KEY) eksik.',
+      },
+      { status: 503 },
+    );
+  }
+
+  const storeDbClient = requiresAdminInsert
+    ? createSupabaseAdminClient()
+    : auth.context.supabase;
+
+  const { data: store, error: insertError } = await storeDbClient
     .from('stores')
     .insert({
       owner_id: auth.context.userId,
@@ -65,6 +87,10 @@ export async function POST(request: Request) {
     .single();
 
   if (insertError || !store) {
+    console.error('[POST /api/stores] store insert failed', {
+      code: insertError?.code ?? null,
+      message: insertError?.message ?? null,
+    });
     return NextResponse.json(
       { error: 'Mağaza oluşturulamadı.' },
       { status: 500 },
